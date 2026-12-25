@@ -1,0 +1,77 @@
+{
+  "id": "english-grammar-vocab-1",
+  "title": "English Grammar & Vocabulary #1",
+  "description": "Standalone multiple-choice questions covering tenses, prepositions, conditionals, and common vocabulary.",
+  "level": "B1–B2",
+  "items": [
+    {
+      "id": "gv-1",
+      "type": "single",
+      "question": "By the time we arrived at the station, the train ______.",
+      "options": [
+        "already left",
+        "had already left",
+        "has already left",
+        "was already leaving"
+      ],
+      "answer": 1,
+      "explanation": "Use the past perfect ('had already left') for an action completed before another past action ('arrived')."
+    },
+    {
+      "id": "gv-2",
+      "type": "single",
+      "question": "She is very good ______ solving complex problems under pressure.",
+      "options": ["at", "in", "on", "for"],
+      "answer": 0,
+      "explanation": "The fixed collocation is 'be good at + noun/gerund'."
+    },
+    {
+      "id": "gv-3",
+      "type": "single",
+      "question": "If I ______ enough time tomorrow, I will review the entire chapter again.",
+      "options": ["have", "had", "will have", "would have"],
+      "answer": 0,
+      "explanation": "In a first conditional sentence (real future possibility), use the present simple in the 'if' clause and 'will + verb' in the main clause."
+    },
+    {
+      "id": "gv-4",
+      "type": "single",
+      "question": "The manager asked everyone to ______ the report before Friday afternoon.",
+      "options": ["submit", "submits", "submitted", "submitting"],
+      "answer": 0,
+      "explanation": "Use the base form ('submit') after 'ask someone to'."
+    },
+    {
+      "id": "gv-5",
+      "type": "single",
+      "question": "Choose the word closest in meaning to 'reluctant':",
+      "options": ["eager", "unwilling", "certain", "generous"],
+      "answer": 1,
+      "explanation": "'Reluctant' means hesitating or unwilling to do something."
+    },
+    {
+      "id": "gv-6",
+      "type": "single",
+      "question": "Neither the students nor the teacher ______ aware of the schedule change.",
+      "options": ["were", "are", "was", "have been"],
+      "answer": 2,
+      "explanation": "With 'neither... nor...', the verb agrees with the subject closest to it ('the teacher' → singular 'was')."
+    },
+    {
+      "id": "gv-7",
+      "type": "single",
+      "question": "They decided to put ______ the meeting until next Monday.",
+      "options": ["up", "out", "off", "away"],
+      "answer": 2,
+      "explanation": "'Put off' is a phrasal verb meaning to postpone or delay."
+    },
+    {
+      "id": "gv-8",
+      "type": "single",
+      "question": "This is the most ______ book I have read all year; I couldn't stop turning the pages.",
+      "options": ["boring", "compelling", "fragile", "optional"],
+      "answer": 1,
+      "explanation": "'Compelling' means holding your attention in an exciting or convincing way."
+    }
+  ]
+}

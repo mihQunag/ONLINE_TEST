@@ -1,0 +1,20 @@
+[
+  {
+    "id": "english-grammar-vocab-1",
+    "file": "english-grammar-vocab.json",
+    "title": "English Grammar & Vocabulary #1",
+    "description": "Quick set of standalone multiple-choice questions covering tenses, prepositions, conditionals, and common vocabulary.",
+    "level": "B1–B2",
+    "questionCount": 8,
+    "passageCount": 0
+  },
+  {
+    "id": "english-reading-sample-1",
+    "file": "english-reading-sample.json",
+    "title": "English Reading Comprehension #1",
+    "description": "Practice reading short English passages side by side with comprehension questions, plus two standalone questions.",
+    "level": "B1–B2",
+    "questionCount": 8,
+    "passageCount": 2
+  }
+]

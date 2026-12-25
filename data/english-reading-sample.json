@@ -1,0 +1,114 @@
+{
+  "id": "english-reading-sample-1",
+  "title": "English Reading Comprehension #1",
+  "description": "Two short reading passages with related questions, plus two standalone questions.",
+  "level": "B1–B2",
+  "items": [
+    {
+      "id": "p1",
+      "type": "passage",
+      "title": "The Rise of Urban Community Gardens",
+      "passage": [
+        "In many crowded cities, unused parking lots and small strips of empty land are slowly being transformed into community gardens. Neighbors gather on weekends to plant vegetables, herbs, and flowers, turning gray concrete corners into lively green spaces.",
+        "Beyond providing fresh produce at a low cost, these gardens often bring unexpected social benefits. Residents who rarely spoke to one another begin sharing gardening tips, tools, and surplus harvests. In several neighborhoods, local schools even organize short visits so children can learn where their food comes from.",
+        "However, maintaining a community garden requires steady commitment. Without a clear schedule for watering, weeding, and budgeting, enthusiasm can fade after the first summer. Successful gardens usually rely on a small volunteer committee that keeps tasks simple and welcomes newcomers."
+      ],
+      "questions": [
+        {
+          "id": "p1-q1",
+          "question": "What is the main purpose of the passage?",
+          "options": [
+            "To explain how to grow vegetables indoors",
+            "To describe the benefits and challenges of urban community gardens",
+            "To argue that cities should ban parking lots",
+            "To compare rural farms with supermarkets"
+          ],
+          "answer": 1,
+          "explanation": "Paragraphs 1–2 highlight what community gardens are and their benefits, while paragraph 3 discusses the challenges required to keep them running."
+        },
+        {
+          "id": "p1-q2",
+          "question": "According to the passage, what is an unexpected benefit of community gardens?",
+          "options": [
+            "They completely eliminate grocery shopping",
+            "They lower city taxes for homeowners",
+            "They help neighbors build stronger social connections",
+            "They require no maintenance during summer"
+          ],
+          "answer": 2,
+          "explanation": "Paragraph 2 says residents who rarely spoke begin sharing tips, tools, and surplus harvests—a social benefit."
+        },
+        {
+          "id": "p1-q3",
+          "question": "What helps a community garden stay successful over time?",
+          "options": [
+            "Hiring a large full-time farming company",
+            "Restricting membership to experienced gardeners",
+            "Having a small volunteer committee organize clear, simple tasks",
+            "Planting only flowers instead of vegetables"
+          ],
+          "answer": 2,
+          "explanation": "The final sentence states that successful gardens rely on a small volunteer committee that keeps tasks simple and welcomes newcomers."
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "type": "passage",
+      "title": "Why Short Breaks Improve Focus",
+      "passage": [
+        "Many people believe that working for several hours without stopping is the fastest way to finish a difficult task. Yet research in cognitive psychology suggests the opposite: mental energy drops steadily during prolonged concentration, leading to slower progress and more avoidable mistakes.",
+        "Taking a brief five- to ten-minute break every hour allows the brain to reset. Crucially, the type of break matters. Stepping away from a screen, stretching, or taking a short walk tends to restore attention far better than scrolling through social media, which keeps the mind processing new information."
+      ],
+      "questions": [
+        {
+          "id": "p2-q1",
+          "question": "What happens during long periods of nonstop concentration?",
+          "options": [
+            "Accuracy automatically improves",
+            "Mental energy drops and mistakes increase",
+            "Tasks take half as long to finish",
+            "The brain stops needing rest"
+          ],
+          "answer": 1,
+          "explanation": "Paragraph 1 explains that mental energy drops during prolonged concentration, causing slower progress and more avoidable mistakes."
+        },
+        {
+          "id": "p2-q2",
+          "question": "Why is scrolling through social media NOT recommended during a break?",
+          "options": [
+            "It lasts longer than ten minutes",
+            "It makes physical stretching impossible",
+            "It continues giving the brain new information to process",
+            "It only works on desktop computers"
+          ],
+          "answer": 2,
+          "explanation": "Paragraph 2 notes that social media 'keeps the mind processing new information' instead of letting the brain reset."
+        },
+        {
+          "id": "p2-q3",
+          "question": "Which word in paragraph 1 is closest in meaning to 'extended'?",
+          "options": ["difficult", "prolonged", "avoidable", "fastest"],
+          "answer": 1,
+          "explanation": "'Prolonged' means continuing for a long time, matching 'extended'."
+        }
+      ]
+    },
+    {
+      "id": "r-extra-1",
+      "type": "single",
+      "question": "We should leave early ______ we don't get stuck in rush-hour traffic.",
+      "options": ["so that", "despite", "because of", "although"],
+      "answer": 0,
+      "explanation": "'So that' introduces a purpose followed by a clause."
+    },
+    {
+      "id": "r-extra-2",
+      "type": "single",
+      "question": "Hardly had she closed the door ______ her phone started ringing.",
+      "options": ["than", "when", "then", "while"],
+      "answer": 1,
+      "explanation": "The fixed structure is 'Hardly had + S + V3 + when + S + V2'."
+    }
+  ]
+}

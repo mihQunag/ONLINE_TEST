@@ -1,0 +1,892 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEYS = {
+    mode: "online_test_mode_v1",
+    history: "online_test_history_v1",
+    sessionPrefix: "online_test_session_v1:",
+  };
+
+  const LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+  const state = {
+    view: "home", // "home" | "quiz" | "results"
+    selectedMode: loadMode(), // "practice" | "exam"
+    quizzes: [],
+    loadError: null,
+    activeQuiz: null, // raw quiz meta + flattened questions
+    session: null, // { quizId, mode, currentIndex, answers, flagged, elapsedSeconds, startedAt }
+    reviewFilter: "all", // "all" | "wrong" | "flagged"
+    timerId: null,
+  };
+
+  const elApp = document.getElementById("app");
+  const elTopbarRight = document.getElementById("topbarRight");
+  const elBrandBtn = document.getElementById("brandBtn");
+  const elModalBackdrop = document.getElementById("modalBackdrop");
+  const elModalTitle = document.getElementById("modalTitle");
+  const elModalBody = document.getElementById("modalBody");
+  const elModalActions = document.getElementById("modalActions");
+
+  /* -------------------- Storage Helpers -------------------- */
+
+  function loadMode() {
+    try {
+      const m = localStorage.getItem(STORAGE_KEYS.mode);
+      return m === "exam" ? "exam" : "practice";
+    } catch {
+      return "practice";
+    }
+  }
+
+  function saveMode(mode) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.mode, mode);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function loadHistory() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEYS.history) || "{}");
+    } catch {
+      return {};
+    }
+  }
+
+  function saveQuizResult(quizId, summary) {
+    const history = loadHistory();
+    const prev = history[quizId];
+    const bestPercent = prev ? Math.max(prev.bestPercent, summary.percent) : summary.percent;
+    history[quizId] = {
+      bestPercent,
+      lastPercent: summary.percent,
+      lastCorrect: summary.correct,
+      total: summary.total,
+      lastMode: summary.mode,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(history));
+    } catch {
+      // ignore
+    }
+  }
+
+  function getSavedSession(quizId) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.sessionPrefix + quizId);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function persistSession() {
+    if (!state.session) return;
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.sessionPrefix + state.session.quizId,
+        JSON.stringify(state.session)
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  function clearSavedSession(quizId) {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.sessionPrefix + quizId);
+    } catch {
+      // ignore
+    }
+  }
+
+  /* -------------------- Utilities -------------------- */
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatTime(totalSeconds) {
+    const s = Math.max(0, Math.floor(totalSeconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    const mm = String(m).padStart(2, "0");
+    const ss = String(sec).padStart(2, "0");
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function normalizeParagraphs(passage) {
+    if (Array.isArray(passage)) {
+      return passage.map((p) => String(p).trim()).filter(Boolean);
+    }
+    return String(passage || "")
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+  }
+
+  function flattenQuiz(raw) {
+    const items = Array.isArray(raw.items) ? raw.items : [];
+    const questions = [];
+    let passageCounter = 0;
+
+    for (const item of items) {
+      if (item.type === "passage" && Array.isArray(item.questions)) {
+        passageCounter += 1;
+        const paragraphs = normalizeParagraphs(item.passage);
+        const totalInPassage = item.questions.length;
+        item.questions.forEach((q, idx) => {
+          questions.push({
+            id: q.id || `p${passageCounter}-q${idx + 1}`,
+            question: q.question,
+            options: Array.isArray(q.options) ? q.options : [],
+            answer: Number(q.answer),
+            explanation: q.explanation || "",
+            passage: {
+              number: passageCounter,
+              title: item.title || `Reading Passage ${passageCounter}`,
+              paragraphs,
+              indexInPassage: idx + 1,
+              totalInPassage,
+            },
+          });
+        });
+      } else {
+        questions.push({
+          id: item.id || `q${questions.length + 1}`,
+          question: item.question,
+          options: Array.isArray(item.options) ? item.options : [],
+          answer: Number(item.answer),
+          explanation: item.explanation || "",
+          passage: null,
+        });
+      }
+    }
+
+    return {
+      id: raw.id,
+      title: raw.title || "Untitled Quiz",
+      description: raw.description || "",
+      level: raw.level || "",
+      timeLimitMinutes: raw.timeLimitMinutes ? Number(raw.timeLimitMinutes) : null,
+      questions,
+      passageCount: passageCounter,
+    };
+  }
+
+  function computeResults() {
+    const questions = state.activeQuiz.questions;
+    const answers = state.session.answers;
+    let correct = 0;
+    let answered = 0;
+
+    questions.forEach((q) => {
+      if (answers[q.id] !== undefined) {
+        answered += 1;
+        if (answers[q.id] === q.answer) correct += 1;
+      }
+    });
+
+    const total = questions.length;
+    const percent = total > 0 ? Math.round((correct / total) * 100) : 0;
+
+    return {
+      correct,
+      answered,
+      skipped: total - answered,
+      wrong: answered - correct,
+      total,
+      percent,
+      mode: state.session.mode,
+      elapsedSeconds: state.session.elapsedSeconds,
+    };
+  }
+
+  /* -------------------- Timer -------------------- */
+
+  function stopTimer() {
+    if (state.timerId !== null) {
+      clearInterval(state.timerId);
+      state.timerId = null;
+    }
+  }
+
+  function startTimer() {
+    stopTimer();
+    state.timerId = setInterval(() => {
+      if (state.view !== "quiz" || !state.session) {
+        stopTimer();
+        return;
+      }
+      state.session.elapsedSeconds += 1;
+      persistSession();
+      const timerEl = document.getElementById("timerValue");
+      if (timerEl) {
+        timerEl.textContent = formatTime(state.session.elapsedSeconds);
+      }
+    }, 1000);
+  }
+
+  /* -------------------- Modal -------------------- */
+
+  function showModal({ title, body, actions }) {
+    elModalTitle.textContent = title;
+    elModalBody.textContent = body;
+    elModalActions.innerHTML = "";
+    actions.forEach((act) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = act.className || "btn";
+      btn.textContent = act.label;
+      btn.addEventListener("click", () => {
+        hideModal();
+        if (act.onClick) act.onClick();
+      });
+      elModalActions.appendChild(btn);
+    });
+    elModalBackdrop.classList.remove("hidden");
+  }
+
+  function hideModal() {
+    elModalBackdrop.classList.add("hidden");
+  }
+
+  /* -------------------- Data Loading -------------------- */
+
+  async function loadQuizList() {
+    try {
+      const res = await fetch("./data/index.json", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const list = await res.json();
+      state.quizzes = Array.isArray(list) ? list : [];
+      state.loadError = null;
+    } catch (err) {
+      state.loadError = err.message || "Failed to load data/index.json";
+    }
+    render();
+  }
+
+  async function startQuiz(meta, mode, resume = false) {
+    try {
+      const res = await fetch(`./data/${meta.file}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`Cannot load data/${meta.file} (HTTP ${res.status})`);
+      const raw = await res.json();
+      const quiz = flattenQuiz(raw);
+      if (!quiz.questions.length) {
+        throw new Error("This quiz has no questions.");
+      }
+      state.activeQuiz = quiz;
+
+      const saved = resume ? getSavedSession(quiz.id) : null;
+      if (saved && saved.mode) {
+        state.session = {
+          quizId: quiz.id,
+          mode: saved.mode,
+          currentIndex: Math.min(saved.currentIndex || 0, quiz.questions.length - 1),
+          answers: saved.answers || {},
+          flagged: saved.flagged || {},
+          elapsedSeconds: saved.elapsedSeconds || 0,
+        };
+      } else {
+        state.session = {
+          quizId: quiz.id,
+          mode,
+          currentIndex: 0,
+          answers: {},
+          flagged: {},
+          elapsedSeconds: 0,
+        };
+        persistSession();
+      }
+
+      state.reviewFilter = "all";
+      state.view = "quiz";
+      startTimer();
+      render();
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } catch (err) {
+      showModal({
+        title: "Could not open quiz",
+        body: err.message || "Please check the JSON file format.",
+        actions: [{ label: "OK", className: "btn btn-primary" }],
+      });
+    }
+  }
+
+  /* -------------------- Actions -------------------- */
+
+  function confirmExitToHome() {
+    if (state.view !== "quiz") {
+      goHome();
+      return;
+    }
+    showModal({
+      title: "Leave quiz?",
+      body: "Your current progress is saved in this browser so you can continue later.",
+      actions: [
+        { label: "Stay", className: "btn" },
+        {
+          label: "Back to Home",
+          className: "btn btn-primary",
+          onClick: goHome,
+        },
+      ],
+    });
+  }
+
+  function goHome() {
+    stopTimer();
+    state.view = "home";
+    state.activeQuiz = null;
+    state.session = null;
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function selectOption(optionIndex) {
+    if (state.view !== "quiz" || !state.session || !state.activeQuiz) return;
+    const q = state.activeQuiz.questions[state.session.currentIndex];
+    if (!q) return;
+
+    // In Practice mode, once answered it's locked so feedback stays clear
+    if (state.session.mode === "practice" && state.session.answers[q.id] !== undefined) {
+      return;
+    }
+
+    state.session.answers[q.id] = optionIndex;
+    persistSession();
+    render();
+  }
+
+  function toggleFlag() {
+    if (state.view !== "quiz" || !state.session || !state.activeQuiz) return;
+    const q = state.activeQuiz.questions[state.session.currentIndex];
+    if (!q) return;
+    if (state.session.flagged[q.id]) {
+      delete state.session.flagged[q.id];
+    } else {
+      state.session.flagged[q.id] = true;
+    }
+    persistSession();
+    render();
+  }
+
+  function goToQuestion(index) {
+    if (!state.activeQuiz || !state.session) return;
+    const clamped = Math.max(0, Math.min(index, state.activeQuiz.questions.length - 1));
+    state.session.currentIndex = clamped;
+    persistSession();
+    render();
+  }
+
+  function requestSubmit() {
+    if (!state.activeQuiz || !state.session) return;
+    const total = state.activeQuiz.questions.length;
+    const answered = Object.keys(state.session.answers).length;
+    const unanswered = total - answered;
+
+    const finish = () => {
+      stopTimer();
+      const summary = computeResults();
+      saveQuizResult(state.activeQuiz.id, summary);
+      clearSavedSession(state.activeQuiz.id);
+      state.view = "results";
+      state.reviewFilter = "all";
+      render();
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+
+    if (unanswered > 0) {
+      showModal({
+        title: state.session.mode === "exam" ? "Submit exam?" : "Finish practice?",
+        body: `You still have ${unanswered} unanswered question${unanswered > 1 ? "s" : ""}. Do you want to finish and see your results?`,
+        actions: [
+          { label: "Keep going", className: "btn" },
+          { label: "Finish now", className: "btn btn-primary", onClick: finish },
+        ],
+      });
+    } else {
+      finish();
+    }
+  }
+
+  function retryQuiz(mode) {
+    if (!state.activeQuiz) return;
+    const meta = state.quizzes.find((q) => q.id === state.activeQuiz.id);
+    clearSavedSession(state.activeQuiz.id);
+    if (meta) {
+      startQuiz(meta, mode, false);
+    } else {
+      state.session = {
+        quizId: state.activeQuiz.id,
+        mode,
+        currentIndex: 0,
+        answers: {},
+        flagged: {},
+        elapsedSeconds: 0,
+      };
+      persistSession();
+      state.view = "quiz";
+      startTimer();
+      render();
+    }
+  }
+
+  /* -------------------- Rendering -------------------- */
+
+  function renderTopbar() {
+    if (state.view === "quiz" && state.session && state.activeQuiz) {
+      const modeLabel = state.session.mode === "practice" ? "Practice Mode" : "Exam Mode";
+      const badgeClass = state.session.mode === "practice" ? "badge-practice" : "badge-exam";
+      elTopbarRight.innerHTML = `
+        <span class="badge ${badgeClass}">${modeLabel}</span>
+        <span class="timer-pill" title="Elapsed time">⏱ <span id="timerValue">${formatTime(state.session.elapsedSeconds)}</span></span>
+        <button type="button" class="btn btn-sm" id="exitQuizBtn">Exit</button>
+      `;
+      document.getElementById("exitQuizBtn").addEventListener("click", confirmExitToHome);
+    } else if (state.view === "results") {
+      elTopbarRight.innerHTML = `
+        <button type="button" class="btn btn-sm" id="homeTopBtn">All Quizzes</button>
+      `;
+      document.getElementById("homeTopBtn").addEventListener("click", goHome);
+    } else {
+      elTopbarRight.innerHTML = "";
+    }
+  }
+
+  function renderHome() {
+    const history = loadHistory();
+    const isPractice = state.selectedMode === "practice";
+
+    let listHtml = "";
+    if (state.loadError) {
+      listHtml = `
+        <div class="alert">
+          <strong>Could not load quiz list.</strong> (${escapeHtml(state.loadError)})<br />
+          If you opened <code>index.html</code> directly via <code>file://</code>, browsers block <code>fetch()</code>.
+          Run a small local server (e.g. <code>python -m http.server</code> or VS Code Live Server) or deploy to GitHub Pages.
+        </div>
+      `;
+    } else if (!state.quizzes.length) {
+      listHtml = `<div class="card"><p>No quizzes found in <code>data/index.json</code>.</p></div>`;
+    } else {
+      listHtml = `<div class="quiz-grid">${state.quizzes
+        .map((q) => {
+          const hist = history[q.id];
+          const saved = getSavedSession(q.id);
+          const hasSaved = saved && saved.answers && Object.keys(saved.answers).length > 0;
+          return `
+            <article class="quiz-card">
+              <div class="quiz-card-top">
+                ${q.level ? `<span class="badge">${escapeHtml(q.level)}</span>` : "<span></span>"}
+                ${hist ? `<span class="badge badge-practice">Best: ${hist.bestPercent}%</span>` : ""}
+              </div>
+              <h2>${escapeHtml(q.title)}</h2>
+              <p>${escapeHtml(q.description || "")}</p>
+              <div class="quiz-meta">
+                <span>${q.questionCount || "?"} questions</span>
+                ${q.passageCount ? `<span>${q.passageCount} reading passage${q.passageCount > 1 ? "s" : ""}</span>` : ""}
+                ${hasSaved ? `<span class="badge badge-flag">In progress (${Object.keys(saved.answers).length}/${q.questionCount || "?"})</span>` : ""}
+              </div>
+              <div class="quiz-card-actions">
+                ${
+                  hasSaved
+                    ? `<button type="button" class="btn btn-primary" data-resume="${escapeHtml(q.id)}">Continue (${saved.mode === "practice" ? "Practice" : "Exam"})</button>
+                       <button type="button" class="btn" data-start="${escapeHtml(q.id)}">Restart</button>`
+                    : `<button type="button" class="btn btn-primary" data-start="${escapeHtml(q.id)}">Start ${isPractice ? "Practice" : "Exam"}</button>`
+                }
+              </div>
+            </article>
+          `;
+        })
+        .join("")}</div>`;
+    }
+
+    elApp.innerHTML = `
+      <section class="home-header">
+        <h1>English Multiple-Choice Practice</h1>
+        <p>Choose a quiz set below, pick Practice or Exam mode, and start reviewing.</p>
+      </section>
+
+      <section class="home-controls">
+        <div class="mode-switch" role="group" aria-label="Quiz mode">
+          <button type="button" class="mode-btn ${isPractice ? "active" : ""}" data-mode="practice">Practice Mode</button>
+          <button type="button" class="mode-btn ${!isPractice ? "active" : ""}" data-mode="exam">Exam Mode</button>
+        </div>
+        <span class="mode-hint">
+          ${
+            isPractice
+              ? "Instant feedback and explanation right after each answer."
+              : "Answer all questions first, then submit to see your score and review."
+          }
+        </span>
+      </section>
+
+      ${listHtml}
+    `;
+
+    elApp.querySelectorAll("[data-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedMode = btn.dataset.mode;
+        saveMode(state.selectedMode);
+        renderHome();
+      });
+    });
+
+    elApp.querySelectorAll("[data-start]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const meta = state.quizzes.find((q) => q.id === btn.dataset.start);
+        if (!meta) return;
+        clearSavedSession(meta.id);
+        startQuiz(meta, state.selectedMode, false);
+      });
+    });
+
+    elApp.querySelectorAll("[data-resume]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const meta = state.quizzes.find((q) => q.id === btn.dataset.resume);
+        if (!meta) return;
+        startQuiz(meta, state.selectedMode, true);
+      });
+    });
+  }
+
+  function renderQuiz() {
+    const quiz = state.activeQuiz;
+    const session = state.session;
+    const total = quiz.questions.length;
+    const q = quiz.questions[session.currentIndex];
+    const selected = session.answers[q.id];
+    const isAnswered = selected !== undefined;
+    const isFlagged = Boolean(session.flagged[q.id]);
+    const isPractice = session.mode === "practice";
+    const showFeedback = isPractice && isAnswered;
+    const answeredCount = Object.keys(session.answers).length;
+    const progressPct = Math.round((answeredCount / total) * 100);
+
+    const passageHtml = q.passage
+      ? `
+        <aside class="card passage-pane" aria-label="Reading passage">
+          <div class="passage-label">Passage ${q.passage.number} · Question ${q.passage.indexInPassage} of ${q.passage.totalInPassage}</div>
+          <h2 class="passage-title">${escapeHtml(q.passage.title)}</h2>
+          <div class="passage-text">
+            ${q.passage.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+          </div>
+        </aside>
+      `
+      : "";
+
+    const optionsHtml = q.options
+      .map((optText, idx) => {
+        const classes = ["option-btn"];
+        if (showFeedback) {
+          if (idx === q.answer) classes.push("correct");
+          else if (idx === selected) classes.push("wrong");
+        } else if (idx === selected) {
+          classes.push("selected");
+        }
+        return `
+          <button
+            type="button"
+            class="${classes.join(" ")}"
+            data-opt="${idx}"
+            ${showFeedback ? "disabled" : ""}
+          >
+            <span class="option-letter">${LETTERS[idx] || idx + 1}</span>
+            <span>${escapeHtml(optText)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    let explanationHtml = "";
+    if (showFeedback) {
+      const isRight = selected === q.answer;
+      explanationHtml = `
+        <div class="explanation-box ${isRight ? "is-correct" : "is-wrong"}">
+          <div class="explanation-title">
+            ${isRight ? "Correct!" : `Incorrect — Correct answer: ${LETTERS[q.answer] || q.answer + 1}`}
+          </div>
+          ${q.explanation ? `<div>${escapeHtml(q.explanation)}</div>` : ""}
+        </div>
+      `;
+    }
+
+    const paletteHtml = quiz.questions
+      .map((item, idx) => {
+        const ans = session.answers[item.id];
+        const cls = ["palette-btn"];
+        if (idx === session.currentIndex) cls.push("current");
+        if (session.flagged[item.id]) cls.push("flagged");
+        if (ans !== undefined) {
+          if (isPractice) {
+            cls.push(ans === item.answer ? "correct" : "wrong");
+          } else {
+            cls.push("answered");
+          }
+        }
+        return `<button type="button" class="${cls.join(" ")}" data-jump="${idx}" aria-label="Question ${idx + 1}">${idx + 1}</button>`;
+      })
+      .join("");
+
+    elApp.innerHTML = `
+      <div class="quiz-header-meta">
+        <span class="quiz-title-inline">${escapeHtml(quiz.title)}</span>
+        <span class="badge">${answeredCount} / ${total} answered</span>
+      </div>
+      <div class="progress-track" aria-label="Progress">
+        <div class="progress-fill" style="width: ${progressPct}%"></div>
+      </div>
+
+      <div class="quiz-workspace">
+        <div class="question-area ${q.passage ? "has-passage" : ""}">
+          ${passageHtml}
+
+          <section class="card">
+            <div class="q-header">
+              <span class="q-number">
+                Question ${session.currentIndex + 1} of ${total}
+                ${q.passage ? ` <span class="badge badge-passage">Reading</span>` : ""}
+              </span>
+              <button type="button" class="btn btn-sm btn-flag ${isFlagged ? "active" : ""}" id="flagBtn">
+                ${isFlagged ? "★ Flagged" : "☆ Flag"}
+              </button>
+            </div>
+
+            <h2 class="q-prompt">${escapeHtml(q.question)}</h2>
+
+            <div class="options-list">
+              ${optionsHtml}
+            </div>
+
+            ${explanationHtml}
+
+            <div class="q-nav-footer">
+              <button type="button" class="btn" id="prevBtn" ${session.currentIndex === 0 ? "disabled" : ""}>← Previous</button>
+              ${
+                session.currentIndex < total - 1
+                  ? `<button type="button" class="btn btn-primary" id="nextBtn">Next →</button>`
+                  : `<button type="button" class="btn btn-primary" id="submitInlineBtn">${isPractice ? "Finish Practice" : "Submit Exam"}</button>`
+              }
+            </div>
+
+            <div class="shortcut-hint">
+              Shortcuts: <code>A–D</code> or <code>1–4</code> select · <code>← / →</code> navigate · <code>F</code> flag
+            </div>
+          </section>
+        </div>
+
+        <aside class="card palette-card" aria-label="Question navigator">
+          <h3 class="palette-title">Questions</h3>
+          <div class="palette-grid">
+            ${paletteHtml}
+          </div>
+          <div class="palette-legend">
+            ${
+              isPractice
+                ? `<span class="legend-item"><span class="legend-dot correct"></span>Correct</span>
+                   <span class="legend-item"><span class="legend-dot wrong"></span>Wrong</span>`
+                : `<span class="legend-item"><span class="legend-dot answered"></span>Answered</span>`
+            }
+            <span class="legend-item"><span class="legend-dot"></span>Unanswered</span>
+            <span class="legend-item"><span class="legend-dot flagged"></span>Flagged</span>
+          </div>
+          <div class="palette-actions">
+            <button type="button" class="btn btn-primary" id="submitSideBtn">
+              ${isPractice ? "Finish & Review" : "Submit Exam"}
+            </button>
+          </div>
+        </aside>
+      </div>
+    `;
+
+    elApp.querySelectorAll("[data-opt]").forEach((btn) => {
+      btn.addEventListener("click", () => selectOption(Number(btn.dataset.opt)));
+    });
+    elApp.querySelectorAll("[data-jump]").forEach((btn) => {
+      btn.addEventListener("click", () => goToQuestion(Number(btn.dataset.jump)));
+    });
+
+    document.getElementById("flagBtn").addEventListener("click", toggleFlag);
+    document.getElementById("prevBtn").addEventListener("click", () => goToQuestion(session.currentIndex - 1));
+    const nextBtn = document.getElementById("nextBtn");
+    if (nextBtn) nextBtn.addEventListener("click", () => goToQuestion(session.currentIndex + 1));
+    const submitInlineBtn = document.getElementById("submitInlineBtn");
+    if (submitInlineBtn) submitInlineBtn.addEventListener("click", requestSubmit);
+    document.getElementById("submitSideBtn").addEventListener("click", requestSubmit);
+  }
+
+  function renderResults() {
+    const quiz = state.activeQuiz;
+    const session = state.session;
+    const res = computeResults();
+    const otherMode = res.mode === "exam" ? "practice" : "exam";
+
+    const filtered = quiz.questions
+      .map((q, idx) => ({ q, idx, chosen: session.answers[q.id], flagged: Boolean(session.flagged[q.id]) }))
+      .filter(({ q, chosen, flagged }) => {
+        if (state.reviewFilter === "wrong") return chosen !== q.answer;
+        if (state.reviewFilter === "flagged") return flagged;
+        return true;
+      });
+
+    const reviewHtml = filtered.length
+      ? filtered
+          .map(({ q, idx, chosen, flagged }) => {
+            const isCorrect = chosen === q.answer;
+            const isSkipped = chosen === undefined;
+            const statusClass = isSkipped ? "is-skipped" : isCorrect ? "is-correct" : "is-wrong";
+            const statusText = isSkipped ? "Skipped" : isCorrect ? "Correct" : "Wrong";
+
+            return `
+              <article class="card review-item ${statusClass}">
+                <div class="q-header">
+                  <span class="q-number">
+                    Question ${idx + 1}
+                    ${q.passage ? `<span class="badge badge-passage">Passage ${q.passage.number}</span>` : ""}
+                    ${flagged ? `<span class="badge badge-flag">★ Flagged</span>` : ""}
+                  </span>
+                  <span class="badge ${isCorrect ? "badge-practice" : ""}">${statusText}</span>
+                </div>
+
+                ${
+                  q.passage
+                    ? `<details class="review-passage-details">
+                         <summary>Show passage: ${escapeHtml(q.passage.title)}</summary>
+                         <div class="passage-text">
+                           ${q.passage.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+                         </div>
+                       </details>`
+                    : ""
+                }
+
+                <h3 class="q-prompt" style="font-size: 16px; margin-bottom: 10px;">${escapeHtml(q.question)}</h3>
+
+                <div class="review-options">
+                  ${q.options
+                    .map((opt, oIdx) => {
+                      const cls = ["review-option"];
+                      if (oIdx === q.answer) cls.push("correct");
+                      else if (oIdx === chosen) cls.push("wrong");
+                      const tag =
+                        oIdx === q.answer && oIdx === chosen
+                          ? " (Your answer ✓)"
+                          : oIdx === q.answer
+                            ? " (Correct answer)"
+                            : oIdx === chosen
+                              ? " (Your answer)"
+                              : "";
+                      return `<div class="${cls.join(" ")}"><strong>${LETTERS[oIdx] || oIdx + 1}.</strong><span>${escapeHtml(opt)}${tag}</span></div>`;
+                    })
+                    .join("")}
+                </div>
+
+                ${
+                  q.explanation
+                    ? `<div class="explanation-box ${isCorrect ? "is-correct" : "is-wrong"}" style="margin-top: 12px;">
+                         <div class="explanation-title">Explanation</div>
+                         <div>${escapeHtml(q.explanation)}</div>
+                       </div>`
+                    : ""
+                }
+              </article>
+            `;
+          })
+          .join("")
+      : `<div class="card"><p style="margin: 0; color: var(--text-muted);">No questions match this filter.</p></div>`;
+
+    elApp.innerHTML = `
+      <section class="card result-summary">
+        <div class="score-circle">
+          <div class="score-percent">${res.percent}%</div>
+          <div class="score-sub">${res.correct} / ${res.total}</div>
+        </div>
+        <div class="result-details">
+          <h1>${escapeHtml(quiz.title)}</h1>
+          <div class="result-stats">
+            <span>Mode: <strong>${res.mode === "practice" ? "Practice" : "Exam"}</strong></span>
+            <span>Correct: <strong>${res.correct}</strong></span>
+            <span>Wrong: <strong>${res.wrong}</strong></span>
+            <span>Skipped: <strong>${res.skipped}</strong></span>
+            <span>Time: <strong>${formatTime(res.elapsedSeconds)}</strong></span>
+          </div>
+          <div class="result-actions">
+            <button type="button" class="btn btn-primary" id="retrySameBtn">Retry (${res.mode === "practice" ? "Practice" : "Exam"})</button>
+            <button type="button" class="btn" id="retryOtherBtn">Try in ${otherMode === "practice" ? "Practice" : "Exam"} Mode</button>
+            <button type="button" class="btn" id="backHomeBtn">All Quizzes</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="review-toolbar">
+        <h2 style="margin: 0; font-size: 18px;">Answer Review</h2>
+        <div class="mode-switch" role="group" aria-label="Filter review">
+          <button type="button" class="mode-btn ${state.reviewFilter === "all" ? "active" : ""}" data-filter="all">All (${res.total})</button>
+          <button type="button" class="mode-btn ${state.reviewFilter === "wrong" ? "active" : ""}" data-filter="wrong">Wrong / Skipped (${res.wrong + res.skipped})</button>
+          <button type="button" class="mode-btn ${state.reviewFilter === "flagged" ? "active" : ""}" data-filter="flagged">Flagged (${Object.keys(session.flagged).length})</button>
+        </div>
+      </section>
+
+      <section class="review-list">
+        ${reviewHtml}
+      </section>
+    `;
+
+    document.getElementById("retrySameBtn").addEventListener("click", () => retryQuiz(res.mode));
+    document.getElementById("retryOtherBtn").addEventListener("click", () => retryQuiz(otherMode));
+    document.getElementById("backHomeBtn").addEventListener("click", goHome);
+
+    elApp.querySelectorAll("[data-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.reviewFilter = btn.dataset.filter;
+        renderResults();
+      });
+    });
+  }
+
+  function render() {
+    renderTopbar();
+    if (state.view === "home") renderHome();
+    else if (state.view === "quiz") renderQuiz();
+    else if (state.view === "results") renderResults();
+  }
+
+  /* -------------------- Events -------------------- */
+
+  elBrandBtn.addEventListener("click", confirmExitToHome);
+  elModalBackdrop.addEventListener("click", (e) => {
+    if (e.target === elModalBackdrop) hideModal();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (state.view !== "quiz" || !elModalBackdrop.classList.contains("hidden")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key.toLowerCase();
+
+    if (key === "arrowleft") {
+      e.preventDefault();
+      goToQuestion(state.session.currentIndex - 1);
+    } else if (key === "arrowright") {
+      e.preventDefault();
+      goToQuestion(state.session.currentIndex + 1);
+    } else if (key === "f") {
+      e.preventDefault();
+      toggleFlag();
+    } else if (["1", "2", "3", "4"].includes(key)) {
+      selectOption(Number(key) - 1);
+    } else if (["a", "b", "c", "d"].includes(key)) {
+      selectOption(key.charCodeAt(0) - 97);
+    }
+  });
+
+  loadQuizList();
+})();
