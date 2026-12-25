@@ -8,7 +8,12 @@
     sessionPrefix: "online_test_session_v1:",
   };
 
-  const JSON_PROMPT_TEXT = `Hãy chuyển nội dung câu hỏi trắc nghiệm tiếng Anh bên dưới thành đúng 1 file JSON hợp lệ (chỉ trả về JSON, không thêm giải thích bên ngoài).
+  const JSON_PROMPT_TEXT = `Hãy đọc đề bài trắc nghiệm tiếng Anh từ VĂN BẢN hoặc HÌNH ẢNH tôi cung cấp (ảnh chụp đề, ảnh màn hình, nhiều trang) và chuyển thành đúng 1 file JSON hợp lệ (chỉ trả về JSON, không thêm giải thích bên ngoài).
+
+Hướng dẫn đọc nội dung (đặc biệt khi gửi hình ảnh):
+- Đọc chính xác toàn bộ đoạn văn đọc hiểu, câu hỏi và các đáp án A/B/C/D theo đúng thứ tự (nếu có nhiều ảnh thì ghép liền mạch các đoạn văn/câu hỏi bị ngắt giữa 2 trang).
+- Bỏ qua số trang, header/footer, watermark hoặc chữ viết tay/khoanh bút của người làm bài — KHÔNG coi vết khoanh tay là đáp án đúng (chỉ dùng đáp án chính thức nếu có bảng/key đáp án riêng).
+- Nếu không có đáp án sẵn, hãy tự chọn đáp án đúng nhất và ghi chú ngắn gọn lý do trong "explanation". Nếu chữ trong ảnh bị mờ/không rõ, ghi chú lại trong "explanation".
 
 Yêu cầu cấu trúc JSON:
 - Các trường gốc: "id" (chuỗi slug không dấu), "title", "description", "level" (ví dụ "B1-B2"), "items" (mảng).
@@ -18,11 +23,11 @@ Yêu cầu cấu trúc JSON:
   2. Bài đọc hiểu (nhiều câu hỏi dùng chung 1 đoạn văn):
      { "id": "p1", "type": "passage", "title": "Tiêu đề đoạn văn", "passage": ["Đoạn 1...", "Đoạn 2..."], "questions": [ { "id": "p1-q1", "question": "...", "options": ["A", "B", "C", "D"], "answer": 1, "explanation": "..." } ] }
 - "answer" là chỉ số bắt đầu từ 0 (0 = A, 1 = B, 2 = C, 3 = D).
-- Giữ nguyên câu chữ tiếng Anh, không bỏ sót câu hỏi.
-- "explanation": viết ngắn gọn bằng tiếng Việt hoặc tiếng Anh (nếu nguồn không có giải thích thì tự bổ sung ngắn gọn và chính xác).
+- Giữ nguyên câu chữ tiếng Anh, không bỏ sót câu hỏi nào.
+- "explanation": viết ngắn gọn bằng tiếng Việt hoặc tiếng Anh.
 - Đảm bảo JSON hợp lệ (dùng dấu ngoặc kép ", không có dấu phẩy thừa ở cuối).
 
---- DÁN ĐỀ BÀI CỦA BẠN Ở ĐÂY ---`;
+--- GỬI ẢNH CHỤP ĐỀ HOẶC DÁN VĂN BẢN Ở ĐÂY ---`;
 
   const LETTERS = ["A", "B", "C", "D", "E", "F"];
 
@@ -391,7 +396,7 @@ Yêu cầu cấu trúc JSON:
   function openPromptModal() {
     const wrap = document.createElement("div");
     wrap.innerHTML = `
-      <label class="field-label" for="jsonPromptArea">Dùng prompt này với ChatGPT / Gemini / Claude rồi dán file JSON vào mục "Nhập đề":</label>
+      <label class="field-label" for="jsonPromptArea">Dùng prompt này kèm ảnh chụp đề hoặc văn bản trên ChatGPT / Gemini / Claude rồi nhập JSON vào mục "Nhập đề":</label>
       <textarea id="jsonPromptArea" class="text-area prompt-box" readonly></textarea>
     `;
     const textarea = wrap.querySelector("#jsonPromptArea");
