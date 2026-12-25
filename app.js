@@ -5,6 +5,7 @@
     mode: "online_test_mode_v1",
     history: "online_test_history_v1",
     customQuizzes: "online_test_custom_quizzes_v1",
+    hiddenBuiltins: "online_test_hidden_builtins_v1",
     sessionPrefix: "online_test_session_v1:",
   };
 
@@ -157,8 +158,40 @@ Yêu cầu cấu trúc JSON:
     });
   }
 
+  function loadHiddenBuiltins() {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.hiddenBuiltins) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function hideBuiltinQuiz(quizId) {
+    const set = new Set(loadHiddenBuiltins());
+    set.add(quizId);
+    try {
+      localStorage.setItem(STORAGE_KEYS.hiddenBuiltins, JSON.stringify([...set]));
+    } catch {
+      // ignore
+    }
+    clearSavedSession(quizId);
+    renderHome();
+  }
+
+  function restoreHiddenBuiltins() {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.hiddenBuiltins);
+    } catch {
+      // ignore
+    }
+    renderHome();
+  }
+
   function getAllQuizMetas() {
-    return [...getCustomQuizMetaList(), ...state.quizzes];
+    const hidden = new Set(loadHiddenBuiltins());
+    const visibleBuiltins = state.quizzes.filter((q) => !hidden.has(q.id));
+    return [...getCustomQuizMetaList(), ...visibleBuiltins];
   }
 
   function validateRawQuiz(raw) {
@@ -715,6 +748,7 @@ Yêu cầu cấu trúc JSON:
     const history = loadHistory();
     const isPractice = state.selectedMode === "practice";
     const allQuizzes = getAllQuizMetas();
+    const hiddenCount = loadHiddenBuiltins().length;
 
     let listHtml = "";
     if (state.loadError && !allQuizzes.length) {
@@ -726,7 +760,12 @@ Yêu cầu cấu trúc JSON:
         </div>
       `;
     } else if (!allQuizzes.length) {
-      listHtml = `<div class="card"><p>No quizzes found in <code>data/index.json</code>.</p></div>`;
+      listHtml = `
+        <div class="card">
+          <p style="margin: 0 0 12px; color: var(--text-muted);">Chưa có bộ đề nào. Hãy bấm <strong>+ Nhập đề (JSON)</strong> để thêm đề mới.</p>
+          ${hiddenCount > 0 ? `<button type="button" class="btn btn-sm" id="restoreBuiltinsBtn">Khôi phục đề mẫu (${hiddenCount})</button>` : ""}
+        </div>
+      `;
     } else {
       listHtml = `<div class="quiz-grid">${allQuizzes
         .map((q) => {
@@ -756,16 +795,19 @@ Yêu cầu cấu trúc JSON:
                        <button type="button" class="btn" data-start="${escapeHtml(q.id)}">Restart</button>`
                     : `<button type="button" class="btn btn-primary" data-start="${escapeHtml(q.id)}">Start ${isPractice ? "Practice" : "Exam"}</button>`
                 }
-                ${
-                  q.isCustom
-                    ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete="${escapeHtml(q.id)}" title="Delete imported quiz">Xóa</button>`
-                    : ""
-                }
+                <button type="button" class="btn btn-danger-outline btn-sm" data-delete="${escapeHtml(q.id)}" data-custom="${q.isCustom ? "1" : "0"}" title="Xóa bộ đề">Xóa</button>
               </div>
             </article>
           `;
         })
-        .join("")}</div>`;
+        .join("")}</div>
+        ${
+          hiddenCount > 0
+            ? `<div style="margin-top: 16px; text-align: right;">
+                 <button type="button" class="btn btn-sm" id="restoreBuiltinsBtn">Khôi phục đề mẫu (${hiddenCount})</button>
+               </div>`
+            : ""
+        }`;
     }
 
     elApp.innerHTML = `
@@ -828,20 +870,28 @@ Yêu cầu cấu trúc JSON:
     elApp.querySelectorAll("[data-delete]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.delete;
+        const isCustom = btn.dataset.custom === "1";
         showModal({
-          title: "Xóa bộ đề đã nhập?",
-          body: "Bộ đề này và tiến độ đang lưu sẽ bị xóa khỏi trình duyệt.",
+          title: isCustom ? "Xóa bộ đề đã nhập?" : "Xóa bộ đề mẫu?",
+          body: isCustom
+            ? "Bộ đề này và tiến độ đang lưu sẽ bị xóa khỏi trình duyệt."
+            : "Bộ đề mẫu sẽ bị ẩn khỏi danh sách (có thể khôi phục lại bất cứ lúc nào).",
           actions: [
             { label: "Hủy", className: "btn" },
             {
               label: "Xóa",
               className: "btn btn-danger-outline",
-              onClick: () => deleteCustomQuiz(id),
+              onClick: () => (isCustom ? deleteCustomQuiz(id) : hideBuiltinQuiz(id)),
             },
           ],
         });
       });
     });
+
+    const restoreBtn = document.getElementById("restoreBuiltinsBtn");
+    if (restoreBtn) {
+      restoreBtn.addEventListener("click", restoreHiddenBuiltins);
+    }
   }
 
   function renderQuiz() {
