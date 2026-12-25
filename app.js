@@ -4,8 +4,25 @@
   const STORAGE_KEYS = {
     mode: "online_test_mode_v1",
     history: "online_test_history_v1",
+    customQuizzes: "online_test_custom_quizzes_v1",
     sessionPrefix: "online_test_session_v1:",
   };
+
+  const JSON_PROMPT_TEXT = `Hãy chuyển nội dung câu hỏi trắc nghiệm tiếng Anh bên dưới thành đúng 1 file JSON hợp lệ (chỉ trả về JSON, không thêm giải thích bên ngoài).
+
+Yêu cầu cấu trúc JSON:
+- Các trường gốc: "id" (chuỗi slug không dấu), "title", "description", "level" (ví dụ "B1-B2"), "items" (mảng).
+- Mỗi phần tử trong "items" thuộc 1 trong 2 dạng:
+  1. Câu hỏi đơn:
+     { "id": "q1", "type": "single", "question": "...", "options": ["A", "B", "C", "D"], "answer": 0, "explanation": "..." }
+  2. Bài đọc hiểu (nhiều câu hỏi dùng chung 1 đoạn văn):
+     { "id": "p1", "type": "passage", "title": "Tiêu đề đoạn văn", "passage": ["Đoạn 1...", "Đoạn 2..."], "questions": [ { "id": "p1-q1", "question": "...", "options": ["A", "B", "C", "D"], "answer": 1, "explanation": "..." } ] }
+- "answer" là chỉ số bắt đầu từ 0 (0 = A, 1 = B, 2 = C, 3 = D).
+- Giữ nguyên câu chữ tiếng Anh, không bỏ sót câu hỏi.
+- "explanation": viết ngắn gọn bằng tiếng Việt hoặc tiếng Anh (nếu nguồn không có giải thích thì tự bổ sung ngắn gọn và chính xác).
+- Đảm bảo JSON hợp lệ (dùng dấu ngoặc kép ", không có dấu phẩy thừa ở cuối).
+
+--- DÁN ĐỀ BÀI CỦA BẠN Ở ĐÂY ---`;
 
   const LETTERS = ["A", "B", "C", "D", "E", "F"];
 
@@ -101,6 +118,101 @@
     } catch {
       // ignore
     }
+  }
+
+  function loadCustomQuizzes() {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.customQuizzes) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCustomQuizzes(list) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.customQuizzes, JSON.stringify(list));
+    } catch {
+      throw new Error("Could not save quiz to browser storage (storage may be full).");
+    }
+  }
+
+  function getCustomQuizMetaList() {
+    return loadCustomQuizzes().map((raw) => {
+      const flat = flattenQuiz(raw);
+      return {
+        id: flat.id,
+        title: flat.title,
+        description: flat.description,
+        level: flat.level,
+        questionCount: flat.questions.length,
+        passageCount: flat.passageCount,
+        isCustom: true,
+      };
+    });
+  }
+
+  function getAllQuizMetas() {
+    return [...getCustomQuizMetaList(), ...state.quizzes];
+  }
+
+  function validateRawQuiz(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("JSON must be an object with an 'items' array.");
+    }
+    if (!Array.isArray(raw.items) || raw.items.length === 0) {
+      throw new Error("Missing or empty 'items' array.");
+    }
+    const flat = flattenQuiz({ ...raw, id: raw.id || "tmp" });
+    if (flat.questions.length === 0) {
+      throw new Error("No valid questions found in 'items'.");
+    }
+    flat.questions.forEach((q, i) => {
+      if (!q.question || typeof q.question !== "string") {
+        throw new Error(`Question ${i + 1} is missing the 'question' text.`);
+      }
+      if (!Array.isArray(q.options) || q.options.length < 2) {
+        throw new Error(`Question ${i + 1} needs at least 2 options.`);
+      }
+      if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) {
+        throw new Error(`Question ${i + 1} has invalid 'answer' index (must be 0 to ${q.options.length - 1}).`);
+      }
+    });
+    const cleanId =
+      typeof raw.id === "string" && raw.id.trim()
+        ? raw.id.trim()
+        : `custom-${Date.now()}`;
+    return {
+      ...raw,
+      id: cleanId,
+      title: typeof raw.title === "string" && raw.title.trim() ? raw.title.trim() : "Imported Quiz",
+    };
+  }
+
+  function importQuizFromText(text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      throw new Error(`Invalid JSON syntax: ${err.message}`);
+    }
+    const valid = validateRawQuiz(parsed);
+    const list = loadCustomQuizzes();
+    const existingIdx = list.findIndex((q) => q.id === valid.id);
+    if (existingIdx >= 0) {
+      list[existingIdx] = valid;
+    } else {
+      list.unshift(valid);
+    }
+    saveCustomQuizzes(list);
+    return valid;
+  }
+
+  function deleteCustomQuiz(quizId) {
+    const list = loadCustomQuizzes().filter((q) => q.id !== quizId);
+    saveCustomQuizzes(list);
+    clearSavedSession(quizId);
+    renderHome();
   }
 
   /* -------------------- Utilities -------------------- */
@@ -238,9 +350,25 @@
 
   /* -------------------- Modal -------------------- */
 
-  function showModal({ title, body, actions }) {
+  function showModal({ title, body, customContent, wide = false, actions }) {
+    const modalEl = elModalBackdrop.querySelector(".modal");
+    modalEl.classList.toggle("modal-wide", Boolean(wide));
     elModalTitle.textContent = title;
-    elModalBody.textContent = body;
+
+    const existingCustom = modalEl.querySelector(".modal-custom");
+    if (existingCustom) existingCustom.remove();
+
+    if (customContent) {
+      elModalBody.classList.add("hidden");
+      const wrap = document.createElement("div");
+      wrap.className = "modal-custom";
+      wrap.appendChild(customContent);
+      modalEl.insertBefore(wrap, elModalActions);
+    } else {
+      elModalBody.classList.remove("hidden");
+      elModalBody.textContent = body || "";
+    }
+
     elModalActions.innerHTML = "";
     actions.forEach((act) => {
       const btn = document.createElement("button");
@@ -248,12 +376,121 @@
       btn.className = act.className || "btn";
       btn.textContent = act.label;
       btn.addEventListener("click", () => {
-        hideModal();
-        if (act.onClick) act.onClick();
+        if (act.onClick) {
+          const keepOpen = act.onClick(btn) === false;
+          if (!keepOpen) hideModal();
+        } else {
+          hideModal();
+        }
       });
       elModalActions.appendChild(btn);
     });
     elModalBackdrop.classList.remove("hidden");
+  }
+
+  function openPromptModal() {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `
+      <label class="field-label" for="jsonPromptArea">Dùng prompt này với ChatGPT / Gemini / Claude rồi dán file JSON vào mục "Nhập đề":</label>
+      <textarea id="jsonPromptArea" class="text-area prompt-box" readonly></textarea>
+    `;
+    const textarea = wrap.querySelector("#jsonPromptArea");
+    textarea.value = JSON_PROMPT_TEXT;
+
+    showModal({
+      title: "Prompt tạo đề JSON",
+      customContent: wrap,
+      wide: true,
+      actions: [
+        { label: "Đóng", className: "btn" },
+        {
+          label: "Sao chép prompt",
+          className: "btn btn-primary",
+          onClick: (btn) => {
+            const done = () => {
+              btn.textContent = "Đã sao chép ✓";
+              setTimeout(() => {
+                btn.textContent = "Sao chép prompt";
+              }, 1600);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(JSON_PROMPT_TEXT).then(done).catch(() => {
+                textarea.select();
+                document.execCommand("copy");
+                done();
+              });
+            } else {
+              textarea.select();
+              document.execCommand("copy");
+              done();
+            }
+            return false;
+          },
+        },
+      ],
+    });
+  }
+
+  function openImportModal() {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `
+      <label class="field-label" for="importFileInput">Chọn file .json từ máy</label>
+      <input id="importFileInput" class="file-input" type="file" accept=".json,application/json" />
+      <div class="import-or">hoặc</div>
+      <label class="field-label" for="importTextArea">Dán nội dung JSON vào đây</label>
+      <textarea id="importTextArea" class="text-area" placeholder='{ "title": "My Quiz", "items": [...] }'></textarea>
+      <div id="importError" class="form-error hidden"></div>
+    `;
+
+    const fileInput = wrap.querySelector("#importFileInput");
+    const textarea = wrap.querySelector("#importTextArea");
+    const errBox = wrap.querySelector("#importError");
+
+    const showErr = (msg) => {
+      errBox.textContent = msg;
+      errBox.classList.remove("hidden");
+    };
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      errBox.classList.add("hidden");
+      const reader = new FileReader();
+      reader.onload = () => {
+        textarea.value = String(reader.result || "");
+      };
+      reader.onerror = () => showErr("Could not read the selected file.");
+      reader.readAsText(file, "utf-8");
+    });
+
+    showModal({
+      title: "Nhập đề (JSON)",
+      customContent: wrap,
+      wide: true,
+      actions: [
+        { label: "Hủy", className: "btn" },
+        {
+          label: "Nhập đề",
+          className: "btn btn-primary",
+          onClick: () => {
+            errBox.classList.add("hidden");
+            const rawText = textarea.value.trim();
+            if (!rawText) {
+              showErr("Vui lòng chọn file .json hoặc dán nội dung JSON.");
+              return false;
+            }
+            try {
+              importQuizFromText(rawText);
+              renderHome();
+              return true;
+            } catch (err) {
+              showErr(err.message || "Không thể nhập đề.");
+              return false;
+            }
+          },
+        },
+      ],
+    });
   }
 
   function hideModal() {
@@ -277,9 +514,15 @@
 
   async function startQuiz(meta, mode, resume = false) {
     try {
-      const res = await fetch(`./data/${meta.file}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`Cannot load data/${meta.file} (HTTP ${res.status})`);
-      const raw = await res.json();
+      let raw;
+      if (meta.isCustom) {
+        raw = loadCustomQuizzes().find((q) => q.id === meta.id);
+        if (!raw) throw new Error("Imported quiz was not found in browser storage.");
+      } else {
+        const res = await fetch(`./data/${meta.file}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`Cannot load data/${meta.file} (HTTP ${res.status})`);
+        raw = await res.json();
+      }
       const quiz = flattenQuiz(raw);
       if (!quiz.questions.length) {
         throw new Error("This quiz has no questions.");
@@ -421,7 +664,7 @@
 
   function retryQuiz(mode) {
     if (!state.activeQuiz) return;
-    const meta = state.quizzes.find((q) => q.id === state.activeQuiz.id);
+    const meta = getAllQuizMetas().find((q) => q.id === state.activeQuiz.id);
     clearSavedSession(state.activeQuiz.id);
     if (meta) {
       startQuiz(meta, mode, false);
@@ -466,20 +709,21 @@
   function renderHome() {
     const history = loadHistory();
     const isPractice = state.selectedMode === "practice";
+    const allQuizzes = getAllQuizMetas();
 
     let listHtml = "";
-    if (state.loadError) {
+    if (state.loadError && !allQuizzes.length) {
       listHtml = `
         <div class="alert">
           <strong>Could not load quiz list.</strong> (${escapeHtml(state.loadError)})<br />
           If you opened <code>index.html</code> directly via <code>file://</code>, browsers block <code>fetch()</code>.
-          Run a small local server (e.g. <code>python -m http.server</code> or VS Code Live Server) or deploy to GitHub Pages.
+          You can still click <strong>Nhập đề (JSON)</strong> above, or run a local server / GitHub Pages.
         </div>
       `;
-    } else if (!state.quizzes.length) {
+    } else if (!allQuizzes.length) {
       listHtml = `<div class="card"><p>No quizzes found in <code>data/index.json</code>.</p></div>`;
     } else {
-      listHtml = `<div class="quiz-grid">${state.quizzes
+      listHtml = `<div class="quiz-grid">${allQuizzes
         .map((q) => {
           const hist = history[q.id];
           const saved = getSavedSession(q.id);
@@ -487,7 +731,10 @@
           return `
             <article class="quiz-card">
               <div class="quiz-card-top">
-                ${q.level ? `<span class="badge">${escapeHtml(q.level)}</span>` : "<span></span>"}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  ${q.level ? `<span class="badge">${escapeHtml(q.level)}</span>` : ""}
+                  ${q.isCustom ? `<span class="badge badge-custom">Đã nhập</span>` : ""}
+                </div>
                 ${hist ? `<span class="badge badge-practice">Best: ${hist.bestPercent}%</span>` : ""}
               </div>
               <h2>${escapeHtml(q.title)}</h2>
@@ -504,6 +751,11 @@
                        <button type="button" class="btn" data-start="${escapeHtml(q.id)}">Restart</button>`
                     : `<button type="button" class="btn btn-primary" data-start="${escapeHtml(q.id)}">Start ${isPractice ? "Practice" : "Exam"}</button>`
                 }
+                ${
+                  q.isCustom
+                    ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete="${escapeHtml(q.id)}" title="Delete imported quiz">Xóa</button>`
+                    : ""
+                }
               </div>
             </article>
           `;
@@ -513,8 +765,14 @@
 
     elApp.innerHTML = `
       <section class="home-header">
-        <h1>English Multiple-Choice Practice</h1>
-        <p>Choose a quiz set below, pick Practice or Exam mode, and start reviewing.</p>
+        <div>
+          <h1>English Multiple-Choice Practice</h1>
+          <p>Choose a quiz set below, pick Practice or Exam mode, and start reviewing.</p>
+        </div>
+        <div class="home-header-actions">
+          <button type="button" class="btn" id="promptJsonBtn">Prompt tạo đề</button>
+          <button type="button" class="btn btn-primary" id="importJsonBtn">+ Nhập đề (JSON)</button>
+        </div>
       </section>
 
       <section class="home-controls">
@@ -534,6 +792,9 @@
       ${listHtml}
     `;
 
+    document.getElementById("promptJsonBtn").addEventListener("click", openPromptModal);
+    document.getElementById("importJsonBtn").addEventListener("click", openImportModal);
+
     elApp.querySelectorAll("[data-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.selectedMode = btn.dataset.mode;
@@ -544,7 +805,7 @@
 
     elApp.querySelectorAll("[data-start]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const meta = state.quizzes.find((q) => q.id === btn.dataset.start);
+        const meta = getAllQuizMetas().find((q) => q.id === btn.dataset.start);
         if (!meta) return;
         clearSavedSession(meta.id);
         startQuiz(meta, state.selectedMode, false);
@@ -553,9 +814,27 @@
 
     elApp.querySelectorAll("[data-resume]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const meta = state.quizzes.find((q) => q.id === btn.dataset.resume);
+        const meta = getAllQuizMetas().find((q) => q.id === btn.dataset.resume);
         if (!meta) return;
         startQuiz(meta, state.selectedMode, true);
+      });
+    });
+
+    elApp.querySelectorAll("[data-delete]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.delete;
+        showModal({
+          title: "Xóa bộ đề đã nhập?",
+          body: "Bộ đề này và tiến độ đang lưu sẽ bị xóa khỏi trình duyệt.",
+          actions: [
+            { label: "Hủy", className: "btn" },
+            {
+              label: "Xóa",
+              className: "btn btn-danger-outline",
+              onClick: () => deleteCustomQuiz(id),
+            },
+          ],
+        });
       });
     });
   }

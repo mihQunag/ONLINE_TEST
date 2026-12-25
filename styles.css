@@ -221,6 +221,11 @@ select {
 
 /* Home View */
 .home-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
   margin-bottom: 24px;
 }
 
@@ -234,6 +239,12 @@ select {
   margin: 0;
   color: var(--text-muted);
   font-size: 15px;
+}
+
+.home-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .home-controls {
@@ -868,10 +879,16 @@ select {
 .modal {
   width: 100%;
   max-width: 420px;
+  max-height: 90vh;
+  overflow-y: auto;
   background: var(--surface);
   border-radius: var(--radius);
   padding: 22px;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+}
+
+.modal.modal-wide {
+  max-width: 640px;
 }
 
 .modal-title {
@@ -885,10 +902,83 @@ select {
   color: var(--text-muted);
 }
 
+.modal-custom {
+  margin: 0 0 18px;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.field-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.file-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.text-area {
+  width: 100%;
+  min-height: 200px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.text-area:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-color: var(--primary);
+}
+
+.prompt-box {
+  min-height: 280px;
+  background: var(--surface-muted);
+}
+
+.import-or {
+  margin: 12px 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.form-error {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--wrong-bg);
+  border: 1px solid var(--wrong-border);
+  color: var(--wrong);
+  font-size: 13px;
+}
+
+.badge-custom {
+  background: #e0f2fe;
+  color: #0369a1;
 }
 
 /* Responsive */
