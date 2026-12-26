@@ -9,21 +9,27 @@
     sessionPrefix: "online_test_session_v1:",
   };
 
-  const JSON_PROMPT_TEXT = `Hãy đọc đề bài trắc nghiệm tiếng Anh từ VĂN BẢN hoặc HÌNH ẢNH tôi cung cấp (ảnh chụp đề, ảnh màn hình, nhiều trang) và chuyển thành đúng 1 file JSON hợp lệ (chỉ trả về JSON, không thêm giải thích bên ngoài).
+  const JSON_PROMPT_TEXT = `Hãy đọc đề bài tiếng Anh từ VĂN BẢN hoặc HÌNH ẢNH tôi cung cấp (ảnh chụp đề, ảnh màn hình, nhiều trang) và chuyển thành đúng 1 file JSON hợp lệ (chỉ trả về JSON, không thêm giải thích bên ngoài).
 
 Hướng dẫn đọc nội dung (đặc biệt khi gửi hình ảnh):
-- Đọc chính xác toàn bộ đoạn văn đọc hiểu, câu hỏi và các đáp án A/B/C/D theo đúng thứ tự (nếu có nhiều ảnh thì ghép liền mạch các đoạn văn/câu hỏi bị ngắt giữa 2 trang).
-- Bỏ qua số trang, header/footer, watermark hoặc chữ viết tay/khoanh bút của người làm bài — KHÔNG coi vết khoanh tay là đáp án đúng (chỉ dùng đáp án chính thức nếu có bảng/key đáp án riêng).
-- Nếu không có đáp án sẵn, hãy tự chọn đáp án đúng nhất và ghi chú ngắn gọn lý do trong "explanation". Nếu chữ trong ảnh bị mờ/không rõ, ghi chú lại trong "explanation".
+- Đọc chính xác toàn bộ đoạn văn đọc hiểu, câu hỏi, câu gốc/từ gợi ý và các đáp án theo đúng thứ tự (nếu có nhiều ảnh thì ghép liền mạch phần bị ngắt giữa 2 trang).
+- Bỏ qua số trang, header/footer, watermark hoặc chữ viết tay/khoanh bút của người làm bài — KHÔNG coi vết khoanh tay hay câu viết tay của người làm bài là đáp án đúng (chỉ dùng đáp án chính thức nếu có key riêng).
+- Nếu không có đáp án sẵn, hãy tự đưa ra đáp án đúng nhất và ghi chú ngắn gọn lý do trong "explanation". Nếu chữ trong ảnh bị mờ/không rõ, ghi chú lại trong "explanation".
 
 Yêu cầu cấu trúc JSON:
 - Các trường gốc: "id" (chuỗi slug không dấu), "title", "description", "level" (ví dụ "B1-B2"), "items" (mảng).
-- Mỗi phần tử trong "items" thuộc 1 trong 2 dạng:
-  1. Câu hỏi đơn:
+- Mỗi phần tử trong "items" thuộc 1 trong 3 dạng:
+  1. Câu hỏi trắc nghiệm đơn:
      { "id": "q1", "type": "single", "question": "...", "options": ["A", "B", "C", "D"], "answer": 0, "explanation": "..." }
+     (với "answer" là chỉ số bắt đầu từ 0: 0 = A, 1 = B, 2 = C, 3 = D)
   2. Bài đọc hiểu (nhiều câu hỏi dùng chung 1 đoạn văn):
      { "id": "p1", "type": "passage", "title": "Tiêu đề đoạn văn", "passage": ["Đoạn 1...", "Đoạn 2..."], "questions": [ { "id": "p1-q1", "question": "...", "options": ["A", "B", "C", "D"], "answer": 1, "explanation": "..." } ] }
-- "answer" là chỉ số bắt đầu từ 0 (0 = A, 1 = B, 2 = C, 3 = D).
+  3. Viết lại câu / viết câu từ từ gợi ý (tự luận gõ câu):
+     - Dạng viết lại câu nghĩa không đổi:
+       { "id": "rw1", "type": "rewrite", "question": "Rewrite the sentence so that it has the same meaning:", "prompt": "She started learning English five years ago.", "starter": "She has", "answers": ["She has been learning English for five years.", "She has learned English for five years."], "explanation": "..." }
+     - Dạng viết câu theo từ gợi ý:
+       { "id": "rw2", "type": "rewrite", "question": "Write a complete sentence using the given words:", "prompt": "despite / heavy rain / they / went / out", "answers": ["Despite the heavy rain, they went out.", "They went out despite the heavy rain."], "explanation": "..." }
+     (có thể bỏ "starter" nếu đề không cho sẵn từ mở đầu; luôn liệt kê các đáp án đúng phổ biến vào mảng "answers" — ví dụ có/không viết tắt, Anh-Anh/Anh-Mỹ, hoặc các cách đảo vế hợp lệ)
 - Giữ nguyên câu chữ tiếng Anh, không bỏ sót câu hỏi nào.
 - "explanation": viết ngắn gọn bằng tiếng Việt hoặc tiếng Anh.
 - Đảm bảo JSON hợp lệ (dùng dấu ngoặc kép ", không có dấu phẩy thừa ở cuối).
@@ -209,11 +215,17 @@ Yêu cầu cấu trúc JSON:
       if (!q.question || typeof q.question !== "string") {
         throw new Error(`Question ${i + 1} is missing the 'question' text.`);
       }
-      if (!Array.isArray(q.options) || q.options.length < 2) {
-        throw new Error(`Question ${i + 1} needs at least 2 options.`);
-      }
-      if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) {
-        throw new Error(`Question ${i + 1} has invalid 'answer' index (must be 0 to ${q.options.length - 1}).`);
+      if (q.type === "rewrite") {
+        if (!Array.isArray(q.answers) || q.answers.length === 0 || q.answers.some((a) => typeof a !== "string" || !a.trim())) {
+          throw new Error(`Question ${i + 1} (rewrite) needs a non-empty 'answers' array of strings.`);
+        }
+      } else {
+        if (!Array.isArray(q.options) || q.options.length < 2) {
+          throw new Error(`Question ${i + 1} needs at least 2 options.`);
+        }
+        if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) {
+          throw new Error(`Question ${i + 1} has invalid 'answer' index (must be 0 to ${q.options.length - 1}).`);
+        }
       }
     });
     const cleanId =
@@ -284,6 +296,71 @@ Yêu cầu cấu trúc JSON:
       .filter(Boolean);
   }
 
+  function normalizeSentence(str) {
+    return String(str || "")
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[.!?]+$/g, "")
+      .trim()
+      .toLowerCase();
+  }
+
+  function isAnsweredValue(q, val) {
+    if (q.type === "rewrite") {
+      return typeof val === "string" && val.trim().length > 0;
+    }
+    return val !== undefined && val !== null;
+  }
+
+  function isQuestionCorrect(q, val) {
+    if (!isAnsweredValue(q, val)) return false;
+    if (q.type === "rewrite") {
+      const userNorm = normalizeSentence(val);
+      const userWithStarter = q.starter ? normalizeSentence(`${q.starter} ${val}`) : "";
+      return q.answers.some((ans) => {
+        const ansNorm = normalizeSentence(ans);
+        return ansNorm === userNorm || (userWithStarter && ansNorm === userWithStarter);
+      });
+    }
+    return val === q.answer;
+  }
+
+  function normalizeQuestionItem(q, fallbackId, passageMeta) {
+    const isRewrite =
+      q.type === "rewrite" ||
+      (!Array.isArray(q.options) && (Array.isArray(q.answers) || typeof q.answer === "string"));
+
+    if (isRewrite) {
+      const rawAnswers = Array.isArray(q.answers)
+        ? q.answers
+        : typeof q.answer === "string"
+          ? [q.answer]
+          : [];
+      return {
+        id: q.id || fallbackId,
+        type: "rewrite",
+        question: q.question,
+        prompt: q.prompt ? String(q.prompt) : "",
+        starter: q.starter ? String(q.starter) : "",
+        answers: rawAnswers.map((a) => String(a).trim()).filter(Boolean),
+        explanation: q.explanation || "",
+        passage: passageMeta,
+      };
+    }
+
+    return {
+      id: q.id || fallbackId,
+      type: "single",
+      question: q.question,
+      options: Array.isArray(q.options) ? q.options : [],
+      answer: Number(q.answer),
+      explanation: q.explanation || "",
+      passage: passageMeta,
+    };
+  }
+
   function flattenQuiz(raw) {
     const items = Array.isArray(raw.items) ? raw.items : [];
     const questions = [];
@@ -295,30 +372,18 @@ Yêu cầu cấu trúc JSON:
         const paragraphs = normalizeParagraphs(item.passage);
         const totalInPassage = item.questions.length;
         item.questions.forEach((q, idx) => {
-          questions.push({
-            id: q.id || `p${passageCounter}-q${idx + 1}`,
-            question: q.question,
-            options: Array.isArray(q.options) ? q.options : [],
-            answer: Number(q.answer),
-            explanation: q.explanation || "",
-            passage: {
+          questions.push(
+            normalizeQuestionItem(q, `p${passageCounter}-q${idx + 1}`, {
               number: passageCounter,
               title: item.title || `Reading Passage ${passageCounter}`,
               paragraphs,
               indexInPassage: idx + 1,
               totalInPassage,
-            },
-          });
+            })
+          );
         });
       } else {
-        questions.push({
-          id: item.id || `q${questions.length + 1}`,
-          question: item.question,
-          options: Array.isArray(item.options) ? item.options : [],
-          answer: Number(item.answer),
-          explanation: item.explanation || "",
-          passage: null,
-        });
+        questions.push(normalizeQuestionItem(item, `q${questions.length + 1}`, null));
       }
     }
 
@@ -340,9 +405,10 @@ Yêu cầu cấu trúc JSON:
     let answered = 0;
 
     questions.forEach((q) => {
-      if (answers[q.id] !== undefined) {
+      const val = answers[q.id];
+      if (isAnsweredValue(q, val)) {
         answered += 1;
-        if (answers[q.id] === q.answer) correct += 1;
+        if (isQuestionCorrect(q, val)) correct += 1;
       }
     });
 
@@ -574,6 +640,7 @@ Yêu cầu cấu trúc JSON:
           mode: saved.mode,
           currentIndex: Math.min(saved.currentIndex || 0, quiz.questions.length - 1),
           answers: saved.answers || {},
+          checked: saved.checked || {},
           flagged: saved.flagged || {},
           elapsedSeconds: saved.elapsedSeconds || 0,
         };
@@ -583,6 +650,7 @@ Yêu cầu cấu trúc JSON:
           mode,
           currentIndex: 0,
           answers: {},
+          checked: {},
           flagged: {},
           elapsedSeconds: 0,
         };
@@ -636,7 +704,7 @@ Yêu cầu cấu trúc JSON:
   function selectOption(optionIndex) {
     if (state.view !== "quiz" || !state.session || !state.activeQuiz) return;
     const q = state.activeQuiz.questions[state.session.currentIndex];
-    if (!q) return;
+    if (!q || q.type === "rewrite") return;
 
     // In Practice mode, once answered it's locked so feedback stays clear
     if (state.session.mode === "practice" && state.session.answers[q.id] !== undefined) {
@@ -646,6 +714,26 @@ Yêu cầu cấu trúc JSON:
     state.session.answers[q.id] = optionIndex;
     persistSession();
     render();
+  }
+
+  function checkRewriteAnswer() {
+    if (state.view !== "quiz" || !state.session || !state.activeQuiz) return;
+    const q = state.activeQuiz.questions[state.session.currentIndex];
+    if (!q || q.type !== "rewrite") return;
+    const val = state.session.answers[q.id];
+    if (!isAnsweredValue(q, val)) {
+      const inputEl = document.getElementById("rewriteInput");
+      if (inputEl) inputEl.focus();
+      return;
+    }
+    state.session.checked[q.id] = true;
+    persistSession();
+    render();
+  }
+
+  function countAnswered() {
+    if (!state.activeQuiz || !state.session) return 0;
+    return state.activeQuiz.questions.filter((q) => isAnsweredValue(q, state.session.answers[q.id])).length;
   }
 
   function toggleFlag() {
@@ -672,7 +760,7 @@ Yêu cầu cấu trúc JSON:
   function requestSubmit() {
     if (!state.activeQuiz || !state.session) return;
     const total = state.activeQuiz.questions.length;
-    const answered = Object.keys(state.session.answers).length;
+    const answered = countAnswered();
     const unanswered = total - answered;
 
     const finish = () => {
@@ -712,6 +800,7 @@ Yêu cầu cấu trúc JSON:
         mode,
         currentIndex: 0,
         answers: {},
+        checked: {},
         flagged: {},
         elapsedSeconds: 0,
       };
@@ -813,8 +902,8 @@ Yêu cầu cấu trúc JSON:
     elApp.innerHTML = `
       <section class="home-header">
         <div>
-          <h1>English Multiple-Choice Practice</h1>
-          <p>Choose a quiz set below, pick Practice or Exam mode, and start reviewing.</p>
+          <h1>English Practice</h1>
+          <p>Multiple-choice, reading comprehension, and sentence rewriting — in Practice or Exam mode.</p>
         </div>
         <div class="home-header-actions">
           <button type="button" class="btn" id="promptJsonBtn">Prompt tạo đề</button>
@@ -899,12 +988,13 @@ Yêu cầu cấu trúc JSON:
     const session = state.session;
     const total = quiz.questions.length;
     const q = quiz.questions[session.currentIndex];
+    const isRewrite = q.type === "rewrite";
     const selected = session.answers[q.id];
-    const isAnswered = selected !== undefined;
+    const isAnswered = isAnsweredValue(q, selected);
     const isFlagged = Boolean(session.flagged[q.id]);
     const isPractice = session.mode === "practice";
-    const showFeedback = isPractice && isAnswered;
-    const answeredCount = Object.keys(session.answers).length;
+    const showFeedback = isPractice && (isRewrite ? Boolean(session.checked[q.id]) : isAnswered);
+    const answeredCount = countAnswered();
     const progressPct = Math.round((answeredCount / total) * 100);
 
     const passageHtml = q.passage
@@ -919,40 +1009,84 @@ Yêu cầu cấu trúc JSON:
       `
       : "";
 
-    const optionsHtml = q.options
-      .map((optText, idx) => {
-        const classes = ["option-btn"];
-        if (showFeedback) {
-          if (idx === q.answer) classes.push("correct");
-          else if (idx === selected) classes.push("wrong");
-        } else if (idx === selected) {
-          classes.push("selected");
+    let answerInputHtml = "";
+    if (isRewrite) {
+      const inputStateClass = showFeedback
+        ? isQuestionCorrect(q, selected)
+          ? "correct"
+          : "wrong"
+        : "";
+      answerInputHtml = `
+        ${q.prompt ? `<div class="rewrite-prompt-box">${escapeHtml(q.prompt)}</div>` : ""}
+        ${q.starter ? `<div class="rewrite-starter">Gợi ý bắt đầu: <strong>${escapeHtml(q.starter)}</strong></div>` : ""}
+        <textarea
+          id="rewriteInput"
+          class="rewrite-input ${inputStateClass}"
+          placeholder="${q.starter ? `Nhập tiếp sau "${escapeHtml(q.starter)}" hoặc viết cả câu...` : "Nhập câu trả lời của bạn..."}"
+          ${showFeedback ? "disabled" : ""}
+        >${escapeHtml(typeof selected === "string" ? selected : "")}</textarea>
+        ${
+          isPractice && !showFeedback
+            ? `<div class="rewrite-actions">
+                 <button type="button" class="btn btn-primary btn-sm" id="checkRewriteBtn">Kiểm tra đáp án</button>
+                 <span style="font-size: 12px; color: var(--text-muted);">hoặc nhấn <code>Ctrl + Enter</code></span>
+               </div>`
+            : ""
         }
-        return `
-          <button
-            type="button"
-            class="${classes.join(" ")}"
-            data-opt="${idx}"
-            ${showFeedback ? "disabled" : ""}
-          >
-            <span class="option-letter">${LETTERS[idx] || idx + 1}</span>
-            <span>${escapeHtml(optText)}</span>
-          </button>
-        `;
-      })
-      .join("");
+      `;
+    } else {
+      answerInputHtml = `
+        <div class="options-list">
+          ${q.options
+            .map((optText, idx) => {
+              const classes = ["option-btn"];
+              if (showFeedback) {
+                if (idx === q.answer) classes.push("correct");
+                else if (idx === selected) classes.push("wrong");
+              } else if (idx === selected) {
+                classes.push("selected");
+              }
+              return `
+                <button
+                  type="button"
+                  class="${classes.join(" ")}"
+                  data-opt="${idx}"
+                  ${showFeedback ? "disabled" : ""}
+                >
+                  <span class="option-letter">${LETTERS[idx] || idx + 1}</span>
+                  <span>${escapeHtml(optText)}</span>
+                </button>
+              `;
+            })
+            .join("")}
+        </div>
+      `;
+    }
 
     let explanationHtml = "";
     if (showFeedback) {
-      const isRight = selected === q.answer;
-      explanationHtml = `
-        <div class="explanation-box ${isRight ? "is-correct" : "is-wrong"}">
-          <div class="explanation-title">
-            ${isRight ? "Correct!" : `Incorrect — Correct answer: ${LETTERS[q.answer] || q.answer + 1}`}
+      const isRight = isQuestionCorrect(q, selected);
+      if (isRewrite) {
+        const refList = q.answers.map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+        explanationHtml = `
+          <div class="explanation-box ${isRight ? "is-correct" : "is-wrong"}">
+            <div class="explanation-title">
+              ${isRight ? "Correct!" : "Not an exact match — Compare with reference answer(s):"}
+            </div>
+            <ul class="answer-list">${refList}</ul>
+            ${q.explanation ? `<div style="margin-top: 8px;">${escapeHtml(q.explanation)}</div>` : ""}
           </div>
-          ${q.explanation ? `<div>${escapeHtml(q.explanation)}</div>` : ""}
-        </div>
-      `;
+        `;
+      } else {
+        explanationHtml = `
+          <div class="explanation-box ${isRight ? "is-correct" : "is-wrong"}">
+            <div class="explanation-title">
+              ${isRight ? "Correct!" : `Incorrect — Correct answer: ${LETTERS[q.answer] || q.answer + 1}`}
+            </div>
+            ${q.explanation ? `<div>${escapeHtml(q.explanation)}</div>` : ""}
+          </div>
+        `;
+      }
     }
 
     const paletteHtml = quiz.questions
@@ -961,9 +1095,15 @@ Yêu cầu cấu trúc JSON:
         const cls = ["palette-btn"];
         if (idx === session.currentIndex) cls.push("current");
         if (session.flagged[item.id]) cls.push("flagged");
-        if (ans !== undefined) {
+        const itemAnswered = isAnsweredValue(item, ans);
+        if (itemAnswered) {
           if (isPractice) {
-            cls.push(ans === item.answer ? "correct" : "wrong");
+            const itemChecked = item.type === "rewrite" ? Boolean(session.checked[item.id]) : true;
+            if (itemChecked) {
+              cls.push(isQuestionCorrect(item, ans) ? "correct" : "wrong");
+            } else {
+              cls.push("answered");
+            }
           } else {
             cls.push("answered");
           }
@@ -975,10 +1115,10 @@ Yêu cầu cấu trúc JSON:
     elApp.innerHTML = `
       <div class="quiz-header-meta">
         <span class="quiz-title-inline">${escapeHtml(quiz.title)}</span>
-        <span class="badge">${answeredCount} / ${total} answered</span>
+        <span class="badge" id="answeredCountBadge">${answeredCount} / ${total} answered</span>
       </div>
       <div class="progress-track" aria-label="Progress">
-        <div class="progress-fill" style="width: ${progressPct}%"></div>
+        <div class="progress-fill" id="progressFill" style="width: ${progressPct}%"></div>
       </div>
 
       <div class="quiz-workspace">
@@ -990,6 +1130,7 @@ Yêu cầu cấu trúc JSON:
               <span class="q-number">
                 Question ${session.currentIndex + 1} of ${total}
                 ${q.passage ? ` <span class="badge badge-passage">Reading</span>` : ""}
+                ${isRewrite ? ` <span class="badge badge-rewrite">Writing</span>` : ""}
               </span>
               <button type="button" class="btn btn-sm btn-flag ${isFlagged ? "active" : ""}" id="flagBtn">
                 ${isFlagged ? "★ Flagged" : "☆ Flag"}
@@ -998,9 +1139,7 @@ Yêu cầu cấu trúc JSON:
 
             <h2 class="q-prompt">${escapeHtml(q.question)}</h2>
 
-            <div class="options-list">
-              ${optionsHtml}
-            </div>
+            ${answerInputHtml}
 
             ${explanationHtml}
 
@@ -1014,7 +1153,11 @@ Yêu cầu cấu trúc JSON:
             </div>
 
             <div class="shortcut-hint">
-              Shortcuts: <code>A–D</code> or <code>1–4</code> select · <code>← / →</code> navigate · <code>F</code> flag
+              ${
+                isRewrite
+                  ? `Shortcuts: <code>Ctrl + Enter</code> check (Practice) · press outside text box for <code>← / →</code> navigate, <code>F</code> flag`
+                  : `Shortcuts: <code>A–D</code> or <code>1–4</code> select · <code>← / →</code> navigate · <code>F</code> flag`
+              }
             </div>
           </section>
         </div>
@@ -1050,6 +1193,32 @@ Yêu cầu cấu trúc JSON:
       btn.addEventListener("click", () => goToQuestion(Number(btn.dataset.jump)));
     });
 
+    const rewriteInput = document.getElementById("rewriteInput");
+    if (rewriteInput) {
+      rewriteInput.addEventListener("input", () => {
+        state.session.answers[q.id] = rewriteInput.value;
+        persistSession();
+        const cnt = countAnswered();
+        const badgeEl = document.getElementById("answeredCountBadge");
+        if (badgeEl) badgeEl.textContent = `${cnt} / ${total} answered`;
+        const fillEl = document.getElementById("progressFill");
+        if (fillEl) fillEl.style.width = `${Math.round((cnt / total) * 100)}%`;
+        const palBtn = elApp.querySelector(`[data-jump="${session.currentIndex}"]`);
+        if (palBtn && !state.session.checked[q.id]) {
+          palBtn.classList.toggle("answered", rewriteInput.value.trim().length > 0);
+        }
+      });
+      rewriteInput.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && isPractice && !showFeedback) {
+          e.preventDefault();
+          checkRewriteAnswer();
+        }
+      });
+    }
+
+    const checkBtn = document.getElementById("checkRewriteBtn");
+    if (checkBtn) checkBtn.addEventListener("click", checkRewriteAnswer);
+
     document.getElementById("flagBtn").addEventListener("click", toggleFlag);
     document.getElementById("prevBtn").addEventListener("click", () => goToQuestion(session.currentIndex - 1));
     const nextBtn = document.getElementById("nextBtn");
@@ -1068,7 +1237,7 @@ Yêu cầu cấu trúc JSON:
     const filtered = quiz.questions
       .map((q, idx) => ({ q, idx, chosen: session.answers[q.id], flagged: Boolean(session.flagged[q.id]) }))
       .filter(({ q, chosen, flagged }) => {
-        if (state.reviewFilter === "wrong") return chosen !== q.answer;
+        if (state.reviewFilter === "wrong") return !isQuestionCorrect(q, chosen);
         if (state.reviewFilter === "flagged") return flagged;
         return true;
       });
@@ -1076,35 +1245,26 @@ Yêu cầu cấu trúc JSON:
     const reviewHtml = filtered.length
       ? filtered
           .map(({ q, idx, chosen, flagged }) => {
-            const isCorrect = chosen === q.answer;
-            const isSkipped = chosen === undefined;
+            const isRewrite = q.type === "rewrite";
+            const isSkipped = !isAnsweredValue(q, chosen);
+            const isCorrect = isQuestionCorrect(q, chosen);
             const statusClass = isSkipped ? "is-skipped" : isCorrect ? "is-correct" : "is-wrong";
             const statusText = isSkipped ? "Skipped" : isCorrect ? "Correct" : "Wrong";
 
-            return `
-              <article class="card review-item ${statusClass}">
-                <div class="q-header">
-                  <span class="q-number">
-                    Question ${idx + 1}
-                    ${q.passage ? `<span class="badge badge-passage">Passage ${q.passage.number}</span>` : ""}
-                    ${flagged ? `<span class="badge badge-flag">★ Flagged</span>` : ""}
-                  </span>
-                  <span class="badge ${isCorrect ? "badge-practice" : ""}">${statusText}</span>
+            const bodyHtml = isRewrite
+              ? `
+                ${q.prompt ? `<div class="rewrite-prompt-box" style="margin-top: 8px; margin-bottom: 10px;">${escapeHtml(q.prompt)}</div>` : ""}
+                <div class="review-rewrite-block">
+                  <div class="review-rewrite-row ${isSkipped ? "" : isCorrect ? "correct" : "wrong"}">
+                    <strong>Your answer:</strong> ${isSkipped ? "<em>(Skipped)</em>" : escapeHtml(chosen)}
+                  </div>
+                  <div class="review-rewrite-row correct">
+                    <strong>Reference answer${q.answers.length > 1 ? "s" : ""}:</strong>
+                    <ul class="answer-list">${q.answers.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>
+                  </div>
                 </div>
-
-                ${
-                  q.passage
-                    ? `<details class="review-passage-details">
-                         <summary>Show passage: ${escapeHtml(q.passage.title)}</summary>
-                         <div class="passage-text">
-                           ${q.passage.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
-                         </div>
-                       </details>`
-                    : ""
-                }
-
-                <h3 class="q-prompt" style="font-size: 16px; margin-bottom: 10px;">${escapeHtml(q.question)}</h3>
-
+              `
+              : `
                 <div class="review-options">
                   ${q.options
                     .map((opt, oIdx) => {
@@ -1123,6 +1283,34 @@ Yêu cầu cấu trúc JSON:
                     })
                     .join("")}
                 </div>
+              `;
+
+            return `
+              <article class="card review-item ${statusClass}">
+                <div class="q-header">
+                  <span class="q-number">
+                    Question ${idx + 1}
+                    ${q.passage ? `<span class="badge badge-passage">Passage ${q.passage.number}</span>` : ""}
+                    ${isRewrite ? `<span class="badge badge-rewrite">Writing</span>` : ""}
+                    ${flagged ? `<span class="badge badge-flag">★ Flagged</span>` : ""}
+                  </span>
+                  <span class="badge ${isCorrect ? "badge-practice" : ""}">${statusText}</span>
+                </div>
+
+                ${
+                  q.passage
+                    ? `<details class="review-passage-details">
+                         <summary>Show passage: ${escapeHtml(q.passage.title)}</summary>
+                         <div class="passage-text">
+                           ${q.passage.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+                         </div>
+                       </details>`
+                    : ""
+                }
+
+                <h3 class="q-prompt" style="font-size: 16px; margin-bottom: 10px;">${escapeHtml(q.question)}</h3>
+
+                ${bodyHtml}
 
                 ${
                   q.explanation
@@ -1204,6 +1392,8 @@ Yêu cầu cấu trúc JSON:
   document.addEventListener("keydown", (e) => {
     if (state.view !== "quiz" || !elModalBackdrop.classList.contains("hidden")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
     const key = e.key.toLowerCase();
 
     if (key === "arrowleft") {

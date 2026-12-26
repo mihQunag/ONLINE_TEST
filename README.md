@@ -4,9 +4,10 @@ Trang web tĩnh gọn nhẹ để luyện tập trắc nghiệm tiếng Anh, h�
 - **2 chế độ**:
   - **Practice Mode (Luyện tập)**: Chọn đáp án xong hiện ngay đúng/sai và lời giải thích.
   - **Exam Mode (Kiểm tra)**: Làm hết cả bài rồi nộp mới xem điểm và đáp án chi tiết.
-- **2 dạng câu hỏi**:
-  - Câu hỏi đơn (`"type": "single"`).
+- **3 dạng câu hỏi**:
+  - Câu hỏi trắc nghiệm đơn (`"type": "single"`).
   - Bài đọc hiểu (`"type": "passage"`): đoạn văn hiển thị song song bên trái, câu hỏi bên phải.
+  - Viết lại câu / viết câu từ từ gợi ý (`"type": "rewrite"`): hỗ trợ `prompt`, `starter` (không bắt buộc) và mảng `answers` chứa nhiều đáp án chấp nhận.
 - Đánh dấu câu phân vân (flag), điều hướng nhanh giữa các câu, lọc xem lại (Tất cả / Sai & Bỏ qua / Đã đánh dấu).
 - Tự động lưu tiến độ và điểm cao nhất trên `localStorage`.
 - Phím tắt: `A–D` hoặc `1–4` chọn đáp án, `← / →` chuyển câu, `F` đánh dấu.
